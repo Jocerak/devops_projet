@@ -1,0 +1,35 @@
+global:
+  # Intervalle de temps par défaut entre deux "scrapes"
+  scrape_interval: 15s
+  # Intervalle de temps par défaut pour l'évaluation des règles
+  evaluation_interval: 15s
+
+scrape_configs:
+  # 1. Surveillance de Prometheus lui-même
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090'] # Si Prometheus est déployé en tant que pod
+
+  # 2. Surveillance du nœud K3s (via Node Exporter, qui devrait être installé par Ansible)
+  - job_name: 'k3s-node'
+    # Remplacer par l'IP publique du nœud K3s et le port de Node Exporter (9100)
+    static_configs:
+      - targets: ['1.2.3.4:9100']
+        labels:
+          instance: k3s-master-node
+
+  # 3. Surveillance de l'application (via Service Discovery Kubernetes)
+  - job_name: 'devops-app'
+    # Utilisation de la découverte de services Kubernetes pour trouver les pods
+    kubernetes_sd_configs:
+      - role: pod
+    relabel_configs:
+      # Filtrer uniquement les pods de notre application
+      - source_labels: [__meta_kubernetes_pod_label_app]
+        regex: devops-app
+        action: keep
+      # Définir le port de l'application (8080)
+      - source_labels: [__address__]
+        regex: (.+):(\d+)
+        replacement: $1:8080
+        target_label: __address__

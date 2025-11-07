@@ -1,0 +1,26 @@
+# Fichier de configuration Caddy
+
+# 1. Définition du domaine d'accès
+# Remplacez 'app.devops.local' par votre domaine réel.
+# Dans un environnement de production, Caddy gère automatiquement le HTTPS.
+app.devops.local {
+    # 2. Reverse Proxy vers le service Kubernetes
+    # L'adresse est l'IP publique du nœud K3s (1.2.3.4 dans notre simulation)
+    # et le port NodePort (30080) défini dans k8s/service.yaml.
+    reverse_proxy 1.2.3.4:30080 {
+        # Optionnel: Ajout d'en-têtes pour le proxy
+        header_up Host {host}
+        header_up X-Real-IP {remote_ip}
+        header_up X-Forwarded-Proto {scheme}
+    }
+
+    # 3. Gestion des logs
+    log {
+        output file /var/log/caddy/app.log
+    }
+
+    # 4. Sécurité (Redirection HTTP vers HTTPS)
+    # Caddy le fait par défaut, mais cette directive assure la conformité
+    # (nécessite un domaine public pour fonctionner pleinement)
+    # tls internal # Pour les environnements de test locaux
+}

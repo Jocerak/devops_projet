@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: devops-app-service
+  labels:
+    app: devops-app
+spec:
+  type: NodePort # Expose le service sur un port de chaque nœud
+  selector:
+    app: devops-app
+  ports:
+    - protocol: TCP
+      port: 80 # Port interne du service
+      targetPort: 8080 # Port du conteneur
+      nodePort: 30080 # Port exposé sur le nœud (entre 30000-32767)

@@ -1,0 +1,68 @@
+---
+- name: Configuration du nœud K3s
+  hosts: k3s_master
+  become: yes # Exécuter les tâches avec les privilèges root (sudo)
+  gather_facts: yes
+
+  tasks:
+    - name: Mise à jour des paquets et installation des dépendances
+      ansible.builtin.apt:
+        name:
+          - apt-transport-https
+          - ca-certificates
+          - curl
+          - software-properties-common
+          - python3-pip
+        state: latest
+        update_cache: yes
+
+    - name: Installation de Docker
+      ansible.builtin.shell: |
+        curl -fsSL https://get.docker.com -o get-docker.sh
+        sh get-docker.sh
+      args:
+        creates: /usr/bin/docker
+
+    - name: Ajouter l'utilisateur 'ubuntu' au groupe docker
+      ansible.builtin.user:
+        name: ubuntu
+        groups: docker
+        append: yes
+
+    - name: Installation de K3s (serveur)
+      ansible.builtin.shell: |
+        curl -sfL https://get.k3s.io | sh -
+      args:
+        creates: /usr/local/bin/k3s
+
+    - name: Vérifier l'état du service K3s
+      ansible.builtin.systemd:
+        name: k3s
+        state: started
+        enabled: yes
+
+    - name: Afficher le statut de K3s
+      ansible.builtin.command: /usr/local/bin/k3s kubectl get nodes
+      register: k3s_status
+      changed_when: false
+
+    - name: Afficher le statut des nœuds
+      ansible.builtin.debug:
+        msg: "{{ k3s_status.stdout_lines }}"
+
+    - name: Créer le répertoire .kube pour l'utilisateur
+      ansible.builtin.file:
+        path: /home/ubuntu/.kube
+        state: directory
+        owner: ubuntu
+        group: ubuntu
+        mode: '0755'
+
+    - name: Copier le fichier kubeconfig
+      ansible.builtin.copy:
+        src: /etc/rancher/k3s/k3s.yaml
+        dest: /home/ubuntu/.kube/config
+        remote_src: yes
+        owner: ubuntu
+        group: ubuntu
+        mode: '0600'

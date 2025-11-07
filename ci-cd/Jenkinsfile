@@ -1,0 +1,115 @@
+// Définition du pipeline en tant que code
+pipeline {
+    // Utilisation d'un agent Docker pour garantir un environnement cohérent
+    agent {
+        docker {
+            image 'jenkins/jnlp-slave:latest'
+            args '-u root' // Nécessaire pour les commandes Docker/kubectl
+        }
+    }
+
+    // Définition des variables d'environnement
+    environment {
+        // Remplacer par l'URL de votre registre Docker
+        DOCKER_REGISTRY = 'votre-docker-registry'
+        // Remplacer par le nom de votre image
+        DOCKER_IMAGE = "${DOCKER_REGISTRY}/devops-app"
+        // Le tag sera le numéro de build de Jenkins
+        IMAGE_TAG = "build-${env.BUILD_NUMBER}"
+        // ID de la connexion SonarQube configurée dans Jenkins
+        SONAR_SCANNER_ID = 'SonarQube-Server'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                // Le SCM est géré automatiquement par le job Jenkins
+                echo 'Code source récupéré.'
+            }
+        }
+
+        stage('Tests Unitaires') {
+            steps {
+                // Simulation de l'exécution des tests unitaires
+                sh 'echo "Exécution des tests unitaires avec Pytest..."'
+                // Installation des dépendances de l'application et des tests
+                sh 'python3 -m pip install -r app/requirements.txt'
+                // Exécution des tests et génération d'un rapport JUnit pour Jenkins
+                sh 'pytest app/tests --junitxml=test-results.xml'
+                // Publication des résultats de test dans Jenkins
+                junit 'test-results.xml'
+            }
+        }
+
+        stage('Analyse de Code (SonarQube)') {
+            steps {
+                // Nécessite le plugin SonarQube Scanner for Jenkins
+                // Et la configuration d'un serveur SonarQube dans Jenkins
+                script {
+                    // Exécution de l'analyse SonarQube
+                    // Le token d'authentification est géré par la configuration Jenkins
+                    withSonarQubeEnv(SONAR_SCANNER_ID) {
+                        sh "sonar-scanner -Dsonar.projectKey=devops-app -Dsonar.sources=app/src -Dsonar.host.url=${SONAR_HOST_URL}"
+                    }
+                    // Attendre le résultat de l'analyse (facultatif mais recommandé)
+                    // timeout(time: 5, unit: 'MINUTES') {
+                    //     waitForQualityGate()
+                    // }
+                }
+            }
+        }
+
+        stage('Build Docker Image') {
+            steps {
+                script {
+                    // Construction de l'image avec le tag de build
+                    sh "docker build -t ${DOCKER_IMAGE}:${IMAGE_TAG} ./app"
+                    sh "docker tag ${DOCKER_IMAGE}:${IMAGE_TAG} ${DOCKER_IMAGE}:latest"
+                }
+            }
+        }
+
+        stage('Push Docker Image') {
+            steps {
+                // Nécessite une connexion Docker configurée dans Jenkins (Credentials)
+                withCredentials([usernamePassword(credentialsId: 'docker-hub-creds', passwordVariable: 'DOCKER_PASSWORD', usernameVariable: 'DOCKER_USERNAME')]) {
+                    sh "echo ${DOCKER_PASSWORD} | docker login -u ${DOCKER_USERNAME} --password-stdin ${DOCKER_REGISTRY}"
+                    sh "docker push ${DOCKER_IMAGE}:${IMAGE_TAG}"
+                    sh "docker push ${DOCKER_IMAGE}:latest"
+                }
+            }
+        }
+
+        stage('Déploiement sur K8s') {
+            steps {
+                script {
+                    // 1. Mise à jour du manifest de déploiement avec le nouveau tag d'image
+                    sh "sed -i 's|<DOCKER_IMAGE_PLACEHOLDER>|${DOCKER_IMAGE}:${IMAGE_TAG}|g' k8s/deployment.yaml"
+                    sh "sed -i 's|value: \"1.0.0\"|value: \"${IMAGE_TAG}\"|g' k8s/deployment.yaml"
+
+                    // 2. Application du manifest sur le cluster K3s
+                    // Le fichier kubeconfig doit être accessible à l'agent Jenkins
+                    // Dans un cas réel, on utiliserait un secret Kubernetes ou un plugin dédié
+                    // Ici, on simule l'accès au cluster
+                    sh 'echo "Déploiement sur Kubernetes..."'
+                    // sh "kubectl --kubeconfig=/path/to/kubeconfig apply -f k8s/"
+                    sh "echo 'kubectl apply -f k8s/ (simulé)'"
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            // Nettoyage des images locales après le push
+            sh "docker rmi ${DOCKER_IMAGE}:${IMAGE_TAG}"
+            sh "docker rmi ${DOCKER_IMAGE}:latest"
+        }
+        success {
+            echo 'Pipeline CI/CD terminé avec succès !'
+        }
+        failure {
+            echo 'Le pipeline a échoué. Vérifiez les logs.'
+        }
+    }
+}
